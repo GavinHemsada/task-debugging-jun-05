@@ -6,18 +6,49 @@ const getBaseUrl = (countryCode: string): string => {
   return BASE_URL.replace('COUNTRY_CODE', countryCode)
 }
 
+export const getAccountIdHash = async (userId: string): Promise<string> => {
+  const data = new TextEncoder().encode(userId)
+  const hashBuffer = await crypto.subtle.digest('SHA-256', data)
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+}
+
 type LoginAttemptRequest = {
   country: string
   username: string
   password: string
 }
 
+export type LoginResult = {
+  token: string
+  userId: string
+  accountId: string
+}
+
 type GetGeneralRequest = {
   token: string
   country: string
+  accountId?: string
 }
 
-export async function getAuthToken(request: LoginAttemptRequest): Promise<string|null> {
+const buildAuthHeaders = (token: string, accountId?: string) => {
+  const headers: Record<string, string> = {
+    "version": "4.16",
+    "product": "llu.android",
+    "Pragma": "no-cache",
+    "Accept": "application/json, application/xml, multipart/form-data",
+    "Authorization": `Bearer ${token}`,
+  }
+
+  if (accountId) {
+    headers["Account-Id"] = accountId
+  }
+
+  return headers
+}
+
+export async function getAuthToken(request: LoginAttemptRequest): Promise<LoginResult|null> {
   try {
     const response = await axios({
       method: 'post',
@@ -29,15 +60,25 @@ export async function getAuthToken(request: LoginAttemptRequest): Promise<string
       },
       headers: {
         "product": "llu.android",
-        "version": "4.7",
+        "version": "4.16",
         "Pragma": "no-cache",
         "Cache-Control": "no-cache",
-        "Accept-Encoding": "gzip",
-        "Connection": "keep-alive",
       }
     })
 
-    return response.data?.data?.authTicket?.token
+    const token = response.data?.data?.authTicket?.token
+    const userId = response.data?.data?.user?.id
+
+    if (!token || !userId) {
+      console.log("Login response missing token or user id", response.data)
+      return null
+    }
+
+    return {
+      token,
+      userId,
+      accountId: await getAccountIdHash(userId),
+    }
   } catch (error) {
     console.log("Unable to get the token: ", error)
   }
@@ -48,15 +89,7 @@ export async function getAuthToken(request: LoginAttemptRequest): Promise<string
 export async function getCGMData(request: GetGeneralRequest): Promise<string|null> {
   try {
     const baseURL = getBaseUrl(request.country)
-    const headers = {
-      "product": "llu.android",
-      "version": "4.7",
-      "Pragma": "no-cache",
-      "Cache-Control": "no-cache",
-      "Accept-Encoding": "gzip",
-      "Connection": "keep-alive",
-      "Authorization": `Bearer ${request.token}`,
-    }
+    const headers = buildAuthHeaders(request.token, request.accountId)
 
     const connResponse = await axios({
       method: 'get',
@@ -65,10 +98,9 @@ export async function getCGMData(request: GetGeneralRequest): Promise<string|nul
       url: '/connections',
     })
 
-    const patientId = connResponse.data?.data[0]?.patientId
-
+    const patientId = connResponse.data?.data?.[0]?.patientId
     if (!patientId) {
-      console.log("Unable to get the patient id")
+      console.log("Unable to get the patient id", connResponse.data)
       return null
     }
 
@@ -83,7 +115,7 @@ export async function getCGMData(request: GetGeneralRequest): Promise<string|nul
 
     return graphResponse?.data?.data?.connection
   } catch (error) {
-    console.log("Unable to get the token: ", error)
+    console.log("Unable to get CGM data: ", error)
   }
 
   return null
@@ -92,15 +124,7 @@ export async function getCGMData(request: GetGeneralRequest): Promise<string|nul
 export async function getConnection(request: GetGeneralRequest): Promise<string|null> {
   try {
     const baseURL = getBaseUrl(request.country)
-    const headers = {
-      "product": "llu.android",
-      "version": "4.7",
-      "Pragma": "no-cache",
-      "Cache-Control": "no-cache",
-      "Accept-Encoding": "gzip",
-      "Connection": "keep-alive",
-      "Authorization": `Bearer ${request.token}`,
-    }
+    const headers = buildAuthHeaders(request.token, request.accountId)
 
     const response = await axios({
       method: 'get',
@@ -109,11 +133,10 @@ export async function getConnection(request: GetGeneralRequest): Promise<string|
       url: '/connections',
     })
 
-    return response?.data?.data[0]
+    return response?.data?.data?.[0]
   } catch (error) {
-    console.log("Unable to get the token: ", error)
+    console.log("Unable to get connection: ", error)
   }
 
   return null
 }
-

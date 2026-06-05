@@ -27,6 +27,7 @@ export default function DashboardPage() {
   const navigate = useNavigate();
   const token = useAuthStore((state) => state.token);
   const country = useAuthStore((state) => state.country);
+  const accountId = useAuthStore((state) => state.accountId);
   const [graphData, setGraphData] = useState({});
   const [isReady, setIsReady] = useState(false);
 
@@ -34,6 +35,7 @@ export default function DashboardPage() {
     const data = await getCGMData({
       token: token ?? '',
       country: country ?? '',
+      accountId: accountId ?? '',
     });
 
     if (data === null) {
